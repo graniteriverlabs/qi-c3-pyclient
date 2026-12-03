@@ -484,8 +484,17 @@ client reads the value back where it can.
 | `unavailable` | the application offers no read-back for this setting |
 | `mismatch` | the read-back does not match what was sent |
 
-A step the controller has no endpoint for is marked `skipped` — the four applications do not all
-support the same settings, and that is not a failure.
+A step for a setting the application does not have at all is marked `skipped`: the four
+applications do not all have the same settings (MPP-TPR has no `save_sequence`, for example), and
+that is not a failure. A setting the application has but refuses or cannot be reached for is a
+failure, and with `common.exerciser.stop_on_error` true (the default) the session stops there —
+running on without that setting would not be the session the sequence describes.
+
+On MPP-TPR the cloak entry has two forms, by application build: builds with XCloak (a
+**Cloak Type** choice in the exerciser's cloak settings) take Cloak Type, the entry reason and the
+three XCloak values together; older builds take the entry reason alone. The client sends the form the build takes, so the same sequence runs
+on both. A sequence exported with Cloak Type **XCloak** needs a build with XCloak; on an older build
+that step fails and says so.
 
 ```python
 outcome = client.run_exerciser(sequence_file="exerciser/ExerciserSequence-MPP15.json", hold=60)

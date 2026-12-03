@@ -149,12 +149,20 @@ _OP_REGISTRY = {
                             "read": {"verb": "GET", "route": "GetRxCoilValues", "path": [True], "tier": "B"}},
         # Path-only endpoints: the app declares NO body parameter, so a body would be ignored.
         #   PutPPValues(string Selected_PP_Val)          - and on TPR the method is EMPTY, a no-op
-        #   Put_CloakEntryReasonConfig(int cloakRsn)     - index into the app's own option list
         #   Put_CloakExitTypeConfig(string exitType)     - index; app does Convert.ToInt32 then +1
         #   Put_CloakIllegalPacketConfig(string msg)     - bare hex byte, app does Convert.ToByte(msg,16)
         # None has a GET, so all are tier C and can never be verified.
         "pp_values":       {"verb": "PUT", "route": "PutPPValues"},
-        "cloak_entry_reason":   {"verb": "PUT", "route": "Put_CloakEntryReasonConfig"},
+        # `Put_CloakEntryReasonConfig` has TWO forms, depending on the build (form "cloak_entry",
+        # sent by `_run_cloak_entry`):
+        #   builds with XCloak (backend 190a64944, PO1-T274, 2026-11-20 - e.g. 2.240.1.6):
+        #     PUT .../Put_CloakEntryReasonConfig, body CloakEntryReasonConfigModel
+        #     {cloakType, entryReason, xCloakForced, xCloakDuration, xCloakDetectPingDelay},
+        #     returns false for values it does not accept;
+        #   older builds: PUT .../Put_CloakEntryReasonConfig/{cloakRsn}, Cloak only, void.
+        # Each build answers 404 to the other form. No GET either way: tier C.
+        "cloak_entry_reason":   {"verb": "PUT", "route": "Put_CloakEntryReasonConfig",
+                                 "form": "cloak_entry"},
         "cloak_exit_type":      {"verb": "PUT", "route": "Put_CloakExitTypeConfig"},
         "cloak_illegal_packet": {"verb": "PUT", "route": "Put_CloakIllegalPacketConfig"},
         # `Putuploadedtestsequence` exists ONLY on the TPT controller, so MPP-TPR has no
@@ -255,7 +263,7 @@ _ROUTE_SEGMENTS = {
     "PutPfoOffsetConfiguration": 1,         # /{isConfigreq}
     "PutTPTCoilConfiguration": 1,           # /{isConfigreq}
     "PutVoltageLoop": 1,                    # /{isEnabled}
-    "Put_CloakEntryReasonConfig": 1,        # /{cloakRsn}
+    "Put_CloakEntryReasonConfig": 1,        # /{cloakRsn} - the OLDER form; see _run_cloak_entry
     "Put_CloakExitTypeConfig": 1,           # /{exitType}
     "Put_CloakIllegalPacketConfig": 1,      # /{msg}
 }
@@ -589,6 +597,47 @@ def _seg(value: Any) -> str:
         return "true" if value else "false"
     return str(value)
 
+
+#: The fields of the cloak entry body (CloakEntryReasonConfigModel), as the window sends them.
+_CLOAK_ENTRY_FIELDS = ("cloakType", "entryReason", "xCloakForced", "xCloakDuration",
+                       "xCloakDetectPingDelay")
+
+
+def _cloak_entry_request(body: Any, path: Optional[List[Any]]
+                         ) -> Tuple[Optional[Dict[str, Any]], Optional[int], str]:
+    """
+    The cloak entry as (body for builds with XCloak, index for older builds, problem).
+
+    A step built from a sequence carries the body. A step written by hand the older way - just
+    `path: [index]` - is a plain Cloak with that entry reason, so it is turned into the same body.
+    The older form can only say "Cloak, reason N", so an XCloak entry has no index for it (None).
+    """
+    def _whole(value: Any) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool)
+
+    if isinstance(body, dict):
+        missing = [k for k in _CLOAK_ENTRY_FIELDS if k not in body]
+        if missing:
+            return None, None, (f"cloak entry body lacks {missing} - it needs "
+                                f"{list(_CLOAK_ENTRY_FIELDS)}")
+        request = {k: body[k] for k in _CLOAK_ENTRY_FIELDS}
+    elif path:
+        try:
+            reason = int(str(path[0]))
+        except ValueError:
+            return None, None, f"cloak entry reason {path[0]!r} is not a whole number"
+        request = {"cloakType": 0, "entryReason": reason, "xCloakForced": False,
+                   "xCloakDuration": 0, "xCloakDetectPingDelay": 0}
+    else:
+        return None, None, "cloak entry has neither a body nor an entry reason index"
+
+    if request["cloakType"] not in (0, 1) or not _whole(request["cloakType"]):
+        return None, None, f"cloakType {request['cloakType']!r} must be 0 (Cloak) or 1 (XCloak)"
+    if not _whole(request["entryReason"]):
+        return None, None, f"entryReason {request['entryReason']!r} is not a whole number"
+    older = request["entryReason"] if request["cloakType"] == 0 else None
+    return request, older, ""
+
 #: ⚠ The app sends the enum **Description**, not the enum identifier. `ConnectionSetupInfo` is
 #: filled with `new LicenseInfo(EnumHelper.GetEnumDescription(item), GetEnumDescription(status), …)`
 #: (exe.cs:9617), so a 2.3 module arrives as **"2.3 - MPP 25W"**, never as
@@ -729,6 +778,9 @@ class ExerciserManager:
         self._stop_requested = threading.Event()
         #: Who asked for the stop. First request wins, except Ctrl+C, which always wins.
         self._stop_reason: Optional[str] = None
+        #: Which form of `Put_CloakEntryReasonConfig` this application took: "body" (builds with
+        #: XCloak) or "path" (older builds). None until the first cloak entry is sent.
+        self._cloak_entry_form: Optional[str] = None
 
     def _request_stop(self, reason: str) -> None:
         """
@@ -966,6 +1018,8 @@ class ExerciserManager:
         if not spec:
             return self._blocked(f"exerciser op '{name}' not available for {self.variant}")
         params = params or {}
+        if spec.get("form") == "cloak_entry":
+            return self._run_cloak_entry(spec, params)
         path = list(spec.get("path", [])) + [str(x) for x in (params.get("path") or [])]
         # Trim segments the controller does not declare. The same op can differ per variant:
         # C3-TPR's `PutModulatorValues` takes none where MPP-TPR's takes /{Freq}, and sending
@@ -977,6 +1031,59 @@ class ExerciserManager:
             path = path[:allowed]
         return self.op(spec["route"], method=spec.get("verb", "PUT"),
                        path=path or None, data=params.get("body"))
+
+    def _run_cloak_entry(self, spec: Dict[str, Any], params: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Send the cloak entry in the form THIS build takes (see the registry note).
+
+        The body form goes first, as the window of a build with XCloak sends it. A 404 means the
+        route is not on this build - nothing ran - so the older form `/{index}` is sent instead.
+        The form that worked is kept for the rest of the session. A 404 is never "skipped": the
+        application has a cloak entry; it was addressed in the wrong form, and running without the
+        entry the sequence asks for would report success for a session that was not the one asked.
+        """
+        route, verb = spec["route"], spec.get("verb", "PUT")
+        body, older, problem = _cloak_entry_request(params.get("body"), params.get("path"))
+        if problem:
+            self.logger.error(f"[exerciser] 'cloak_entry_reason': {problem}")
+            return self._blocked(problem)
+
+        if self._cloak_entry_form != "path":
+            res = self.op(route, method=verb, data=body)
+            resp = (res or {}).get("response", {})
+            if res.get("dry_run") or resp.get("status_code") != 404:
+                if res.get("dry_run"):
+                    return res
+                if resp.get("success"):
+                    self._cloak_entry_form = "body"
+                    if resp.get("data") is False:
+                        why = (f"the application refused the cloak entry {body} - it accepts "
+                               f"entryReason 0-7, and for XCloak xCloakDuration 0-8191 and "
+                               f"xCloakDetectPingDelay 0-15 (x100 ms)")
+                        self.logger.error(f"[exerciser] 'cloak_entry_reason': {why}")
+                        resp.update({"success": False, "error": why})
+                return res
+            # 404: this build has only the older form.
+
+        if older is None:
+            why = ("this application build takes only the older cloak entry, which has no XCloak, "
+                   "and the sequence asks for XCloak. Use a build with XCloak, or set Cloak Type "
+                   "to Cloak in the sequence")
+            self.logger.error(f"[exerciser] 'cloak_entry_reason': {why}")
+            return self._blocked(why)
+        if self._cloak_entry_form != "path":
+            self.logger.info(f"[exerciser] 'cloak_entry_reason': this build takes the older form "
+                             f"{route}/{{index}} (404 for the body form) - sending Cloak, entry "
+                             f"reason {older}")
+        self._cloak_entry_form = "path"
+        res = self.op(route, method=verb, path=[older])
+        if (res or {}).get("response", {}).get("status_code") == 404:
+            self._cloak_entry_form = None      # neither form exists here; say so, try both next time
+            why = (f"the application answers 404 to both forms of {route} - this build has no cloak "
+                   f"entry")
+            self.logger.error(f"[exerciser] 'cloak_entry_reason': {why}")
+            res["response"]["error"] = why
+        return res
 
     # -- verification ------------------------------------------------------
     def _read_back(self, spec: Dict[str, Any], op_path: Optional[List[Any]]) -> Any:
@@ -1100,6 +1207,13 @@ class ExerciserManager:
             # A route missing its path segment is not a soft failure - it addresses a URL that does
             # not exist and comes back 404. Caught here so the session never starts, rather than
             # dying mid-run as the first MPP-TPR attempt did on `PutModulatorValues`.
+            if known[name].get("form") == "cloak_entry":
+                # Two forms (see the registry): the body form takes no segment, and the older
+                # form's index comes out of the same request. Check that request can be composed.
+                _b, _o, issue = _cloak_entry_request(step.get("body"), step.get("path"))
+                if issue:
+                    problems.append(f"step {index} '{name}': {issue}")
+                continue
             route = known[name].get("route", "")
             need = _segments_for(self.variant, route)
             have = len(known[name].get("path", []) or []) + len(step.get("path") or [])

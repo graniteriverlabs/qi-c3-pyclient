@@ -35,6 +35,13 @@ than 1.0.0 and less used. Settings and messages may still change before it is ma
   tester has a licence for them. Anything that cannot be established - no licence list, no
   profile, no version, a setting the application does not take - stops the run before anything
   starts.
+- **MPP-TPR exerciser: the cloak entry is sent the way the application build takes it.** Builds
+  with XCloak (a **Cloak Type** choice in the exerciser's cloak settings) take the cloak entry as
+  one setting carrying Cloak Type, the entry reason and, for XCloak, Forced, Duration and Detect
+  Ping Delay; older builds take the entry reason alone. The client sends the first and, when the
+  build answers that it has no such setting, the second. The seeded sequences run unchanged on both. A sequence exported with
+  Cloak Type XCloak is sent as XCloak; on an older build, which has no XCloak, that step fails
+  with that reason instead of being sent as a plain Cloak.
 - `c3-init` checks `app_path` only for an application the client opens itself.
 
 ## 1.0.0 (stable)

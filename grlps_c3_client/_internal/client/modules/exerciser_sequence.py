@@ -133,8 +133,9 @@ _CONTROLLER_GROUP_OPS = {
 #: are `void` with no read-back, so nothing would notice. **Unit U56 therefore re-reads these lists
 #: out of the installed app and fails if they no longer match.**
 #: **These are the RECEIVER-emulation controller's lists (MPPTPR), and only its.** It is the one
-#: controller whose cloak endpoints take a position: `Put_CloakEntryReasonConfig`,
-#: `Put_CloakExitTypeConfig` and `Put_CloakIllegalPacketConfig`. The transmitter controller has a
+#: controller whose cloak endpoints take a position: `Put_CloakEntryReasonConfig` (inside its body
+#: on builds with XCloak, as the path segment on older ones), `Put_CloakExitTypeConfig` and
+#: `Put_CloakIllegalPacketConfig`. The transmitter controller has a
 #: single `PutCloakingFeature` and no position anywhere, so it never uses these - which is why one
 #: list is enough, and why it must be the receiver's.
 #:
@@ -158,6 +159,23 @@ _CLOAK_ENTRY_REASONS = (
 _CLOAK_EXIT_TYPES = (
     "Natural Exit", "Illegal Packet Exit", "Ping TimeOut Exit", "Detect Timeout Exit", "Terminate",
 )
+
+#: Cloak Type, from MP-TPR builds with XCloak (backend commit 190a64944, PO1-T274, 2026-11-20).
+#: The position is the `cloakType` the application takes: 0 Cloak, 1 XCloak (firmware byte 5).
+#: An export made before XCloak has no Cloak Type, and the window loads it as Cloak - so do we.
+_CLOAK_TYPES = ("Cloak", "XCloak")
+
+#: The entry reasons the window offers when Cloak Type is XCloak (`xCloakFields` in the MP-TPR
+#: window's CustomModeFields_TPR.json). A different list from `_CLOAK_ENTRY_REASONS`: the same
+#: position has a different name ("Forced" / "Reserved" at 1), so the list is chosen by Cloak Type.
+_XCLOAK_ENTRY_REASONS = (
+    "Generic", "Reserved", "Thermals", "Insufficient Power Available",
+    "Coex Mitigation", "End of Charge", "PTx Initiated", "Foreign Object Presence",
+)
+
+#: What the window sends for an XCloak field the export does not carry (the field's
+#: `defaultValue` in CustomModeFields_TPR.json). Exports from the window always carry all three.
+_XCLOAK_DEFAULTS = {"xCloakForced": True, "xCloakDuration": 10, "xCloakDetectPingDelay": 0}
 
 #: The exit type that makes the illegal-packet field apply. The app's UI disables that dropdown for
 #: every other exit type and does not send it, so neither do we.
@@ -407,11 +425,14 @@ def _build_pp_values(group: str, body: Any, _freqs: Tuple[str, ...]
 def _build_cloak_phase(group: str, body: Any, _freqs: Tuple[str, ...]
                        ) -> Tuple[List[Dict[str, Any]], List[str]]:
     """
-    `cloakPhase` is not one command — it is up to three, each path-only.
+    `cloakPhase` is not one command — it is up to three.
 
-    Mirrors what the app's own UI does (its cloak component, `onChangecloakDropDown` /
-    `onClickDropDownSendBtn`):
-      * each label is converted to its **index** in the app's option list and sent as the segment;
+    Mirrors what the app's own UI does (its cloak component):
+      * the entry is ONE call carrying Cloak Type, the entry reason's **index** in that type's list
+        and, for XCloak, Forced / Duration / Detect Ping Delay - see `_cloak_entry_body`. The step
+        carries it as a body; the exerciser manager sends it in whichever form the build takes;
+      * exit type and illegal packet: each label is converted to its **index** in the app's option
+        list and sent as the path segment;
       * the illegal-packet field is only sent when the exit type is "Illegal Packet Exit" — for any
         other exit type the UI disables that dropdown and sends nothing;
       * when it IS sent, it goes **before** the exit type (the UI chains it via a callback), and the
@@ -425,13 +446,10 @@ def _build_cloak_phase(group: str, body: Any, _freqs: Tuple[str, ...]
 
     reason = _field(body, "cloakEntryReason")
     if reason is not None:
-        if reason in _CLOAK_ENTRY_REASONS:
-            commands.append({"group": group, "op": "cloak_entry_reason", "body": None,
-                             "path": [_CLOAK_ENTRY_REASONS.index(reason)]})
-        else:
-            problems.append(f"controller group '{group}': cloak entry reason {reason!r} is not one "
-                            f"the app offers {list(_CLOAK_ENTRY_REASONS)} - skipped rather than "
-                            f"guessed")
+        entry, issues = _cloak_entry_body(group, body, reason)
+        problems.extend(issues)
+        if entry is not None:
+            commands.append({"group": group, "op": "cloak_entry_reason", "body": entry})
 
     exit_type = _field(body, "cloakExitType")
     exit_index = None
@@ -459,6 +477,62 @@ def _build_cloak_phase(group: str, body: Any, _freqs: Tuple[str, ...]
         commands.append({"group": group, "op": "cloak_exit_type", "body": None,
                          "path": [exit_index]})
     return commands, problems
+
+
+def _cloak_entry_body(group: str, body: Any, reason: Any
+                      ) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+    """
+    The cloak entry the window sends with `Put_CloakEntryReasonConfig`, built from the export.
+
+    The same five fields as the window's `onClickCloakEntrySetBtn`:
+    `{cloakType, entryReason, xCloakForced, xCloakDuration, xCloakDetectPingDelay}`.
+
+      * Cloak Type: the export's `cloakType` label; an export without one is Cloak, as the
+        window loads it.
+      * entry reason: the label's position in THAT type's list - Cloak and XCloak have different
+        lists, so the same name can sit at a different position.
+      * for Cloak the window sends Forced false and Duration / Ping Delay 0; so do we.
+      * for XCloak the three come from the export; one the export lacks takes the window's default
+        and is reported.
+
+    The numbers are passed on as they are: the application checks them (entry reason 0-7,
+    XCloak duration 0-8191, detect ping delay 0-15) and refuses a set it does not accept, which
+    fails the step with the values named. Only a value that is not a number is refused here.
+
+    Returns:
+        (body or None, problems). None means the entry is not sent - the problems say why.
+    """
+    raw_type = _field(body, "cloakType")
+    type_name = "Cloak" if raw_type in (None, "") else raw_type
+    if type_name not in _CLOAK_TYPES:
+        return None, [f"controller group '{group}': cloak type {raw_type!r} is not one the app "
+                      f"offers {list(_CLOAK_TYPES)} - cloak entry skipped rather than guessed"]
+    reasons = _XCLOAK_ENTRY_REASONS if type_name == "XCloak" else _CLOAK_ENTRY_REASONS
+    if reason not in reasons:
+        return None, [f"controller group '{group}': cloak entry reason {reason!r} is not one the "
+                      f"app offers for {type_name} {list(reasons)} - skipped rather than guessed"]
+
+    entry = {"cloakType": _CLOAK_TYPES.index(type_name), "entryReason": reasons.index(reason),
+             "xCloakForced": False, "xCloakDuration": 0, "xCloakDetectPingDelay": 0}
+    if type_name != "XCloak":
+        return entry, []
+
+    problems: List[str] = []
+    for key, default in _XCLOAK_DEFAULTS.items():
+        value = _field(body, key)
+        if value is None:
+            problems.append(f"controller group '{group}': XCloak '{key}' is not in the file - the "
+                            f"window's default {default!r} is sent")
+            value = default
+        wants_bool = isinstance(default, bool)
+        ok = isinstance(value, bool) if wants_bool else (isinstance(value, int)
+                                                          and not isinstance(value, bool))
+        if not ok:
+            return None, problems + [f"controller group '{group}': XCloak '{key}' is {value!r}, "
+                                     f"not {'true/false' if wants_bool else 'a whole number'} - "
+                                     f"cloak entry skipped rather than guessed"]
+        entry[key] = value
+    return entry, problems
 
 
 def _illegal_packet_header(label: Any) -> Optional[str]:
