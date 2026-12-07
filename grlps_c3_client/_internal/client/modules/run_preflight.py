@@ -167,8 +167,8 @@ def session_end(dry_run: bool, interactive: bool, hold: Any = None) -> Item:
         return Item("Ends", "when you press Enter")
     return Item("Ends", "when you press Enter", status="no console", refusal=(
         "This session runs until you press Enter, but no console is attached to read it.\n\n"
-        "Run it from a terminal, pass hold=SECONDS from a script, or set\n"
-        "common.exerciser.dry_run to true to compose every request without sending any."))
+        "Run it from a terminal, pass --hold SECONDS (hold=SECONDS from a script), or\n"
+        "set common.exerciser.dry_run to true to compose every request without sending any."))
 
 
 # --------------------------------------------------------------------------- exerciser sequence

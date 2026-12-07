@@ -57,9 +57,14 @@
         "endpoint": "GetTestStatus"
     },
     "PostForceStop": {
-        "method": "POST",
+        "method": "GET",
         "service": "ConnectionSetup",
         "endpoint": "ForceStopCurrentExecution"
+    },
+    "StopTestExecution": {
+        "method": "GET",
+        "service": "TestConfiguration",
+        "endpoint": "StopTestExecution"
     },
     "PostTestListToExecute": {
         "method": "POST",

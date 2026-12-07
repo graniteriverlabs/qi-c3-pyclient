@@ -139,6 +139,14 @@ class EsdfManager:
                 if client:
                     result = client.submit_test_list(test_cases_list)
 
+                    if result.get("stopped"):
+                        # Ctrl+C (or a stop request) ended this file's run on the application.
+                        # The person asked for the whole run to stop, so no later file is started.
+                        message = "Test Execution STOPPED: {0} (file {1} of {2}; later files not run)".format(
+                            result.get("error", "stopped"), index, len(esdf_files))
+                        self.logger.error(message)
+                        return [message]
+
                     if result.get("success"):
                         if "warning" in result:
                             self.logger.warning(f"Processed {file_path} with warning: {result['warning']}")

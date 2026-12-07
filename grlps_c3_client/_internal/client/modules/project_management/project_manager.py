@@ -450,7 +450,7 @@ class ProjectManager:
                     return ["Test Execution completed"]
                 else:
                     error_message = result.get("error", "Unknown error occurred during test execution")
-                    if result.get("control_taken"):
+                    if result.get("control_taken") or result.get("stopped"):
                         message = "Test Execution STOPPED: " + error_message
                         self.logger.error(message)
                         return [message]

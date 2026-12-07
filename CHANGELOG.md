@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.1 (beta)
+
+- **Ctrl+C stops a compliance run on the application.** `c3-run` and `run_compliance()` now send
+  the stop the application window's Stop button sends, wait for the application to end the case,
+  save the report of what ran, and end with `Test Execution STOPPED: interrupted (Ctrl+C)`. With
+  several description files, the later ones are not run. A second Ctrl+C after the stop has been
+  sent leaves without waiting for the report. Before, Ctrl+C ended only the client and the run went on in the
+  application.
+- **The client's own stop reaches the application.** It used `ConnectionSetup/
+  ForceStopCurrentExecution` as a POST; the application declares it as a GET, so the request was
+  answered 404 and the run went on - including when the client stopped a run that had stopped
+  producing data. The client now uses `TestConfiguration/StopTestExecution`, available as
+  `ApiName.STOP_TEST_EXECUTION`, and waits for the application to leave BUSY.
+  `ApiName.POST_FORCE_STOP` is sent as a GET now; it does nothing on the TPT applications.
+- **`c3-exerciser --hold SECONDS`** stops the session by itself after that many seconds, as
+  `run_exerciser(hold=...)` does, so a timed session runs from the command line where nobody can
+  press Enter (a scheduled task, CI).
+
 ## 1.1.0 (beta)
 
 Beta: complete and tested on MPP-TPR and MPP-TPT benches, from Windows and from macOS, but newer

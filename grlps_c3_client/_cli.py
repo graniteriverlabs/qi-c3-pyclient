@@ -246,13 +246,30 @@ def exerciser() -> int:
         description="Run an exerciser session from the sequence named in the configuration "
                     "(applications.<app>.files.ExerciserSequenceModel), a file exported from the "
                     "application's own UI. What the sequence does is printed first. The session "
-                    "runs until you press Enter.")
+                    "runs until you press Enter, or for --hold seconds.")
     _add_common(parser)
+    parser.add_argument(
+        "--hold", metavar="SECONDS", type=_seconds, default=None,
+        help="stop the session by itself after this many seconds, which counts as success. "
+             "Needed where no console is attached to press Enter (a scheduled task, CI)")
     args = parser.parse_args()
     _workspace, config, app = _resolve(args)
     _selected(config, app)
 
     from .sample_run import cli
 
-    # The command says which mode it is, so run_mode in the config is not consulted.
-    return cli(config_file_path=str(config), app=app, mode="exerciser")
+    # The command says which mode it is, so run_mode in the config is not consulted. `hold` is
+    # passed only when given, so the session keeps running until Enter otherwise.
+    extra = {} if args.hold is None else {"hold": args.hold}
+    return cli(config_file_path=str(config), app=app, mode="exerciser", **extra)
+
+
+def _seconds(text: str) -> float:
+    """``--hold``: a number of seconds above 0, the same rule as ``run_exerciser(hold=...)``."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("must be a number of seconds, not {0!r}".format(text))
+    if not value > 0 or value == float("inf"):
+        raise argparse.ArgumentTypeError("must be more than 0 seconds, not {0!r}".format(text))
+    return int(value) if value.is_integer() else value

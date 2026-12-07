@@ -4,8 +4,8 @@ Every method, what it takes, and what it returns.
 
 The README covers installing and the first run. This guide is the reference you come back to.
 
-**This guide is for 1.1.0 (beta).** 1.0.0 is the stable release; its guide ships inside the 1.0.0
-package. The README's "Versions" section says which to use and what 1.1.0 changes.
+**This guide is for 1.1.1 (beta).** 1.0.0 is the stable release; its guide ships inside the 1.0.0
+package. The README's "Versions" section says which to use and what 1.1.1 changes.
 
 ---
 
@@ -86,7 +86,7 @@ that supplies its own values never disturbs the configured ones.
 | Test cases | `run_compliance(test_cases=[...])`, or `["ALL"]` | `Manual_test_cases.json` |
 | Exerciser sequence | `run_exerciser(sequence_file=...)` | `files.ExerciserSequenceModel` |
 | Dry run | `run_exerciser(dry_run=...)` | `common.exerciser.dry_run` |
-| Session length | `run_exerciser(hold=...)` | until Enter is pressed |
+| Session length | `run_exerciser(hold=...)`, or `c3-exerciser --hold SECONDS` | until Enter is pressed |
 
 Test cases follow one rule wherever they come from: names run the ones the description file allows,
 `["ALL"]` runs every case it allows, and an empty or unreadable selection runs nothing.
@@ -390,6 +390,7 @@ under its earlier name, and takes the same arguments.
 | `["Test Execution completed"]` | every selected case reached a verdict |
 | `["Test Execution INCOMPLETE: N of M selected case(s) never reached a verdict"]` | the application stopped early; the cases that never finished are named in the log |
 | `["Test Execution STOPPED: control was taken back at the bench (UI mode was selected in the application window) - N of M selected case(s) never reached a verdict"]` | someone selected UI mode in the window during the run; the running test was stopped and the application left open |
+| `["Test Execution STOPPED: interrupted (Ctrl+C) - the application stopped the run. ..."]` | Ctrl+C was pressed during the run; the run was stopped on the application and the report of what ran was saved. With several description files, the later ones are not run |
 | `["Test Execution did not start: licence check failed - ..."]` | the tester is not licensed for the profile at the Qi version the description file asks for. Nothing was created |
 | `["Test Execution did not start: ..."]` | refused before anything ran for another reason — the profile or Qi version could not be established, the application did not take them, or it cannot run that profile. The reason follows |
 | `["Test Execution did not start: no project was created. ..."]` | refused before anything ran — the description file could not be verified. The reason is logged |
@@ -401,6 +402,14 @@ under its earlier name, and takes the same arguments.
 
 **A refusal is never reported as a completion.** Only `["Test Execution completed"]` means the run
 finished; `c3-run` exits `0` for that and `1` for anything else.
+
+**Stopping a run.** Press **Ctrl+C** in the console running `c3-run` or the script. The client
+sends the stop the application window's Stop button sends (`TestConfiguration/StopTestExecution`),
+waits for the application to end the case, saves the report of what ran, and returns the
+`STOPPED: interrupted (Ctrl+C)` line above. A second Ctrl+C after the stop has been sent leaves
+without waiting for the report (`c3-run` exits `130`); the application still stops the run. A script that needs to stop a run from another
+thread can send the same stop with `client.call_api(ApiName.STOP_TEST_EXECUTION)`;
+`ApiName.POST_FORCE_STOP` does nothing on the TPT applications.
 
 ```python
 print(client.run_compliance(
@@ -637,7 +646,8 @@ that is not a name, or `"ALL"` given together with case names. Nothing was start
 
 **`This session runs until you press Enter, but no console is attached to read it`**
 The session was started where nobody can press Enter — a scheduled task, or input redirected from
-`NUL`. Pass `hold=SECONDS`, run it from a terminal, or set `common.exerciser.dry_run`.
+`NUL`. Pass `hold=SECONDS` (`c3-exerciser --hold SECONDS` on the command line), run it from a
+terminal, or set `common.exerciser.dry_run`.
 
 **`RuntimeError` about the Python version at import**
 The client requires CPython 3.11 or newer. Check with `python -V` (`python3 -V` on macOS).
@@ -698,4 +708,5 @@ applicable count is per profile: `c3-testcases` prints it.
 
 **A session that will not stop**
 An exerciser session without `hold` runs until Enter. If no console is attached it is refused before
-anything is sent, so nothing was started. From a script, pass `hold=SECONDS`.
+anything is sent, so nothing was started. From a script, pass `hold=SECONDS`; from the command
+line, `c3-exerciser --hold SECONDS`.

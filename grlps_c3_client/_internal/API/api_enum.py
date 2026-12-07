@@ -59,6 +59,11 @@ class ApiName(Enum):
     # Test Execution APIs
     GET_TEST_STATUS = "GetTestStatus"
     POST_TEST_LIST_TO_EXECUTE = "PostTestListToExecute"
+    # The stop the application window's Stop button sends (GET TestConfiguration/
+    # StopTestExecution); it stops the running test on every application.
+    STOP_TEST_EXECUTION = "StopTestExecution"
+    # ConnectionSetup/ForceStopCurrentExecution is a GET on the application (the name is kept for
+    # existing scripts). It does nothing on the TPT applications - use STOP_TEST_EXECUTION.
     POST_FORCE_STOP = "PostForceStop"
 
     # Plot and Capture APIs

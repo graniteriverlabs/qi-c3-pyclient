@@ -4,9 +4,10 @@ Updated test execution management module.
 Uses enum-based API calls for all operations.
 """
 
+import signal
 import time
 import threading
-from typing import List, Dict, Any, Optional
+from typing import Callable, List, Dict, Any, Optional
 
 from API import ApiName
 from ..transport.app_state import read_app_state, is_app_ready, is_app_busy
@@ -19,6 +20,65 @@ TAKEN_BACK_MESSAGE = ("Control was taken back at the bench: UI mode was selected
                       "run's capture folder. Control is not taken again in this session.")
 #: How long to wait, after a take-back, for the application to go idle before collecting.
 TAKEN_BACK_IDLE_WAIT_S = 120.0
+#: How long to wait, after the client sends a stop, for the application to leave BUSY. Same bound
+#: as a take-back: it is the application ending one case, not a guess at a run's length.
+STOP_IDLE_WAIT_S = TAKEN_BACK_IDLE_WAIT_S
+
+
+class _RunInterruptGuard:
+    """
+    Ctrl+C during a compliance run stops the run ON THE APPLICATION, not just the client.
+
+    Without this, `KeyboardInterrupt` ended the client while the application went on running the
+    selected cases, and there was no way left to stop it from the client (QA, 2026-12-04).
+
+    * First press: the run loop is asked to stop. It sends the stop the window's Stop button
+      sends, waits for the application to end the run, and collects the report of what ran.
+    * Another press, once that stop has been sent: leave without waiting; the report is not
+      downloaded. (On Windows the press takes effect when the request in progress returns: a
+      blocking socket read is not interrupted by Ctrl+C there.)
+      Before the stop has been sent the press is absorbed - the application must be told first.
+
+    Only the main thread may install a signal handler; anywhere else this is a no-op, so unit tests
+    and embedded callers are unaffected.
+    """
+
+    def __init__(self, logger, on_first: Callable[[], None], stop_sent: Callable[[], bool]):
+        self.logger = logger
+        self._on_first = on_first
+        self._stop_sent = stop_sent
+        self.hits = 0
+        self._previous = None
+        self._installed = False
+
+    def _handle(self, signum, frame) -> None:
+        self.hits += 1
+        if self.hits == 1:
+            self.logger.warning("Ctrl+C - stopping the run on the application and collecting its "
+                                "report, please wait. Press Ctrl+C again to leave without waiting.")
+            self._on_first()
+            return
+        if self._stop_sent():
+            self.logger.warning("Ctrl+C again - leaving now. The application was told to stop the "
+                                "run; its report is not downloaded.")
+            raise KeyboardInterrupt
+        self.logger.warning("Ctrl+C again - the stop is being sent to the application first.")
+
+    def install(self) -> "_RunInterruptGuard":
+        try:
+            self._previous = signal.signal(signal.SIGINT, self._handle)
+            self._installed = True
+        except (ValueError, OSError, AttributeError):
+            self._installed = False           # not the main thread, or no signal support
+        return self
+
+    def remove(self) -> None:
+        if self._installed:
+            try:
+                signal.signal(signal.SIGINT, self._previous)
+            except (ValueError, OSError):                         # pragma: no cover - defensive
+                pass
+            self._installed = False
 
 
 def _normalise_case(name: Any) -> str:
@@ -74,6 +134,14 @@ class TestManager:
         self.stop_requested = False
         self.live_transport = None
         self.capture_manager = None
+        #: Why the run is being stopped ("interrupted" for Ctrl+C), None for a stop on request.
+        self._stop_reason: Optional[str] = None
+        #: The outcome of the stop sent to the application this run: None = not sent yet,
+        #: True = the application ended the run, False = sent but not confirmed (or refused).
+        self._stop_result: Optional[bool] = None
+        self._stop_sent = False
+        #: `stop_test_execution` may be called from another thread while the run loop stops too.
+        self._stop_lock = threading.Lock()
 
     def set_api_handler(self, api_handler):
         """Set the API handler instance."""
@@ -163,7 +231,11 @@ class TestManager:
         # Start receiving live data for the duration of the run: pop-ups get answered,
         # and on a WebSocket build the app also streams progress and measurements.
         self.stop_requested = False
+        self._stop_reason = None
+        self._stop_result = None
+        self._stop_sent = False
         popup_thread = None
+        guard = _RunInterruptGuard(self.logger, self._interrupted, lambda: self._stop_sent)
         if self._control_taken():
             # PKG-09: control was taken back at the bench earlier in this session.
             return {"success": False, "control_taken": True, "error": TAKEN_BACK_MESSAGE}
@@ -179,6 +251,9 @@ class TestManager:
             popup_thread.start()
 
         try:
+            # From here on the application may be running cases, so Ctrl+C must stop them there.
+            guard.install()
+
             # Submit the test list using enum API
             response = self.api_handler.call_api(ApiName.POST_TEST_LIST_TO_EXECUTE, data=test_list)
 
@@ -197,6 +272,9 @@ class TestManager:
             # Monitor the test status and allow the popup handler to work
             start_time = time.time()
             timeout = 30  # seconds to wait for test to start
+            # Set before the start wait: a stop can arrive there too, and it collects what ran.
+            captured: set = set()
+            current_case = None
 
             # Wait for test to start
             test_started = False
@@ -215,8 +293,6 @@ class TestManager:
             # Monitor until test completes, capturing each case's data at its completion.
             # While a case runs, snapshot its packet buffer (the app clears GetCCLinePackets
             # when the next case starts, so a boundary-only GET comes back empty).
-            captured: set = set()
-            current_case = None
             last_pkt_poll = 0.0
             last_heartbeat = time.time()
             PKT_POLL_S = 2.0
@@ -287,11 +363,7 @@ class TestManager:
                 time.sleep(0.5)  # Check periodically
 
             if self.stop_requested:
-                self.logger.info("Stop requested by user. Cancelling test submission.")
-                self._cancel_running_test()
-                if self.capture_manager:
-                    self.capture_manager.finalize_run()
-                return {"success": False, "error": "Test cancelled by user"}
+                return self._finish_stopped_run(test_list, captured, current_case)
 
             # Capture the final case (the one running when the app returned to idle).
             if self.capture_manager:
@@ -337,6 +409,7 @@ class TestManager:
             self.logger.error(error_msg)
             return {"success": False, "error": error_msg}
         finally:
+            guard.remove()
             # Stop receiving live data for this run.
             if self.live_transport:
                 try:
@@ -404,12 +477,13 @@ class TestManager:
 
     def _abort_run(self, captured: set, current_case, reason: str, detail: str) -> Dict[str, Any]:
         """
-        Clean abort of a stalled run (WP 1.3): log loudly, best-effort force-stop, write a
-        PARTIAL capture ZIP (so evidence up to the stall is preserved — the incident saved
-        none), and return a clear failure. The transport is stopped by the caller's `finally`.
+        Clean abort of a stalled run (WP 1.3): log loudly, stop the run on the application (the
+        window's Stop - see `_stop_on_application`), write a PARTIAL capture ZIP (so evidence up
+        to the stall is preserved — the incident saved none), and return a clear failure. The
+        transport is stopped by the caller's `finally`.
         """
         self.logger.error(f"STALLED — {detail}; aborting run")
-        self._cancel_running_test()   # PostForceStop, best-effort + connect-bounded (WP 1.6)
+        self._cancel_running_test()
         if self.capture_manager:
             try:
                 self.capture_manager.finalize_run()
@@ -527,31 +601,125 @@ class TestManager:
                 self.system_state.test_status = None
 
     def _cancel_running_test(self) -> bool:
+        """Stop the running test on the application; True when it confirmed. See below."""
+        return self._stop_on_application()
+
+    def _interrupted(self) -> None:
+        """Ctrl+C (first press): ask the run loop to stop the run on the application."""
+        self._stop_reason = "interrupted"
+        self.stop_requested = True
+
+    def _app_busy_now(self) -> bool:
+        """Whether the application reports BUSY, read over REST. Unknown counts as busy."""
+        try:
+            response = self.api_handler.call_api(ApiName.GET_APP_STATE)
+            value, _ = read_app_state(response.get("response", {}).get("data", {}) or {})
+        except Exception:
+            return True
+        if not value:
+            return True
+        return is_app_busy(value)
+
+    def _stop_on_application(self) -> bool:
         """
-        Cancel a running test using enum-based API.
+        Stop the running test the way the application window's Stop button does, and confirm it.
+
+        The window sends `GET TestConfiguration/StopTestExecution`, which every application has.
+        The client used to send `POST ConnectionSetup/ForceStopCurrentExecution`: that route is a
+        GET, so the POST was answered 404 and never reached the application - and on the TPT
+        applications the method is empty anyway. So a stop from the client, including the stall
+        watchdog's, left the run going.
+
+        The request answers at once; the application then ends the case. The stop counts as done
+        only when the application leaves BUSY (read over REST), within STOP_IDLE_WAIT_S. Sent once
+        per run: a second call returns the first outcome.
 
         Returns:
-            bool: True if cancel request was sent successfully, False otherwise
+            True when the application ended the run; False when the request was refused or the
+            application did not leave BUSY in time (the reason is logged).
         """
+        with self._stop_lock:
+            if self._stop_result is None:
+                self._stop_result = self._send_stop_and_confirm()
+            return self._stop_result
+
+    def _send_stop_and_confirm(self) -> bool:
+        """The body of `_stop_on_application`, run once per run under its lock."""
+        # The application answers this request only once the running test has stopped (13 s on
+        # MPP-TPR at the bench, 2026-12-07), as the window's own "call and wait" does. It counts
+        # as sent from here, so a second Ctrl+C in that time leaves without waiting: the application has
+        # the request and stops the run whether or not the client waits for the answer.
+        self._stop_sent = True
+        self.logger.warning("Stop sent to the application (TestConfiguration/StopTestExecution); "
+                            "it answers once the running test has stopped")
+        sent_at = time.time()
         try:
-            response = self.api_handler.call_api(ApiName.POST_FORCE_STOP)
-            if response["response"].get("success"):
-                self.logger.info("Test cancelled successfully")
-                return True
-            else:
-                error = response["response"].get("error", "Unknown error")
-                self.logger.error(f"Failed to cancel test: {error}")
-                return False
+            response = self.api_handler.call_api(ApiName.STOP_TEST_EXECUTION)
         except Exception as e:
-            self.logger.error(f"Error cancelling test: {str(e)}")
+            self._stop_sent = False
+            self.logger.error(f"Could not send the stop to the application: {e}. The run may "
+                              f"still be going on - stop it in the application window.")
             return False
+        resp = response.get("response", {}) if isinstance(response, dict) else {}
+        if not resp.get("success"):
+            self._stop_sent = False
+            self.logger.error(
+                "The application did not take the stop (TestConfiguration/StopTestExecution, "
+                "status {0}): {1}. The run may still be going on - stop it in the application "
+                "window.".format(resp.get("status_code"), resp.get("error") or resp.get("data")))
+            return False
+        self.logger.info("The application took the stop ({0:.0f} s).".format(time.time() - sent_at))
+        started = time.time()
+        while time.time() - started < STOP_IDLE_WAIT_S:
+            if not self._app_busy_now():
+                self.logger.info("The application stopped the run ({0:.0f} s after the stop "
+                                 "was sent).".format(time.time() - sent_at))
+                return True
+            time.sleep(0.5)
+        self.logger.error("The application is still BUSY {0:.0f} s after the stop was sent. Check "
+                          "the application window.".format(STOP_IDLE_WAIT_S))
+        return False
+
+    def _finish_stopped_run(self, test_list: List[str], captured: set,
+                            current_case: Any) -> Dict[str, Any]:
+        """
+        End a run that was asked to stop (Ctrl+C or `stop_test_run`): stop it on the application,
+        collect what ran, and say so. Never reported as a completed run.
+        """
+        why = "interrupted (Ctrl+C)" if self._stop_reason == "interrupted" else "stopped on request"
+        self.logger.warning(f"Run {why}: stopping it on the application.")
+        stopped = self._stop_on_application()
+        if self.capture_manager:
+            if current_case and current_case not in captured:
+                self._capture_case(current_case, captured)
+            try:
+                run_dir = self.capture_manager.finalize_run()
+                if run_dir:
+                    self.logger.info(f"Run evidence collected: {run_dir}")
+            except Exception as e:
+                self.logger.warning(f"Collecting the run's evidence failed: {e}")
+        if stopped:
+            error = (f"{why} - the application stopped the run. What ran is in this run's "
+                     f"capture folder.")
+        else:
+            error = (f"{why} - the application did not confirm the stop (see the log above). "
+                     f"Check the application window: the run may still be going on.")
+        missing = _cases_not_finished(test_list, captured) if self.capture_manager else None
+        outcome: Dict[str, Any] = {"success": False, "stopped": True, "app_stopped": stopped,
+                                   "error": error, "submitted": len(test_list)}
+        if missing is not None:
+            outcome["finished"] = len(test_list) - len(missing)
+            outcome["incomplete"] = missing
+        self.logger.error("Test Execution STOPPED: " + error)
+        return outcome
 
     def stop_test_execution(self) -> bool:
         """
-        Request stopping the test run.
+        Stop the running test on the application now, the way the window's Stop button does.
 
         Returns:
-            bool: True if stop request was initiated, False if there's no active test
+            bool: True when the application ended the run, False when no test is running or
+            the application did not confirm the stop
         """
         if not self._is_test_running():
             self.logger.warning("Cannot stop test - no test is currently running")

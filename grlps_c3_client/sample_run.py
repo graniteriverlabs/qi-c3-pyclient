@@ -239,7 +239,16 @@ def cli(config_file_path: str = "grl_config.json",
     otherwise. ``main`` leaves a step's key out when the step never happened, so the absence of a
     key is what is checked here.
     """
-    result = main(config_file_path=config_file_path, app=app, mode=mode, **overrides)
+    try:
+        result = main(config_file_path=config_file_path, app=app, mode=mode, **overrides)
+    except KeyboardInterrupt:
+        # Only a second Ctrl+C during a compliance run's stop gets here (the first one stops the
+        # run on the application and returns normally), or a Ctrl+C before any run started.
+        # `main` has already disconnected in its `finally`.
+        print("[sample_run] interrupted - left without waiting. If a test run was going on, the "
+              "application was told to stop it; check the application window.",
+              file=sys.stderr, flush=True)
+        return 130
 
     if "refused" in result:
         # The reason has been printed; nothing was started, so there is nothing else to say.
