@@ -4,8 +4,8 @@ Every method, what it takes, and what it returns.
 
 The README covers installing and the first run. This guide is the reference you come back to.
 
-**This guide is for 1.1.1 (beta).** 1.0.0 is the stable release; its guide ships inside the 1.0.0
-package. The README's "Versions" section says which to use and what 1.1.1 changes.
+**This guide is for 1.1.2 (beta).** 1.0.0 is the stable release; its guide ships inside the 1.0.0
+package. The README's "Versions" section says which to use and what 1.1.2 changes.
 
 ---
 
@@ -524,9 +524,9 @@ The `hold` record in `results` says how it ended: `reason` is, for example, `hol
 ### `disconnect()`
 
 Gives control back to the window (UI mode) when the client was in API mode, stops live data, closes
-the HTTP session, and shuts the application down. Safe to call more than once. **Always call it in
-a `finally`** — or use `with GRLApiClient(...)`, which does — or the application is left running
-and the next run finds the port occupied.
+the HTTP session, and shuts the application down, with its window on a WebSocket build. Safe to
+call more than once. **Always call it in a `finally`** — or use `with GRLApiClient(...)`, which
+does — or the application is left running and the next run finds the port occupied.
 
 The application is **left open** instead when `open_and_close_app` is false, and when control was
 taken back at the bench during the session.
@@ -656,6 +656,12 @@ The client requires CPython 3.11 or newer. Check with `python -V` (`python3 -V` 
 `open_and_close_app` is true on macOS, or with an `app_host` that is another PC. Open the
 application on the Windows PC and set `open_and_close_app` false and `app_host` to that PC's
 address. Nothing was started.
+
+**`The application window ... is open, but no application is serving port ...`**
+`open_and_close_app` is true and the application's window (for example `GRL-C3-MP-TPR.exe`) is
+open with no application behind it, left by an earlier run or by an application that closed
+without it. Nothing was started. Close that window, or end that process in Task Manager, then run
+again.
 
 **`... cannot be reached at ...`**
 `open_and_close_app` is false and nothing answers at `app_host`. The message lists what to check:

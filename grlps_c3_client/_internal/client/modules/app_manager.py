@@ -114,6 +114,10 @@ class AppManager:
     def _launch_failure_detail(self) -> str:
         """Why opening the application on this PC did not give a reachable application."""
         control = self.control
+        refusal = getattr(self.controller, "launch_refusal", None)
+        if refusal:
+            # Nothing was started: a window of this application was open with nothing behind it.
+            return refusal
         source = "{0} is {1}.".format(app_control.FLAG, control.flag_source)
         if not self.app_path or not os.path.isfile(self.app_path):
             return (
@@ -184,6 +188,11 @@ class AppManager:
             self.controller.detach()     # garbage collection must not close it either
             self.logger.info(f"Left the application open at {self.base_url}: "
                              f"{self.leave_open_reason}.")
+            self.controller = None
+        elif self.controller and getattr(self.controller, "launch_refusal", None):
+            # The launch was refused before anything started (a leftover window): nothing of
+            # ours is running, and the window is not ours to close.
+            self.logger.info("Nothing was started, so there is nothing to close.")
             self.controller = None
         elif self.controller:
             try:

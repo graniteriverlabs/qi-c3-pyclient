@@ -13,7 +13,7 @@ to the tester on your own network. The client does not send anything to GRL Plat
 | Version | Where the application is |
 |---|---|
 | 1.0.0 | on the same PC as the client |
-| 1.1.1 (beta) | on the same PC by default, or on the Windows PC named by `app_host` |
+| 1.1.2 (beta) | on the same PC by default, or on the Windows PC named by `app_host` |
 
 When `app_host` is another PC, that traffic crosses your network. It is not encrypted, and the
 application does not ask for a sign-in, so anyone who can reach its port can drive it. Keep the

@@ -33,6 +33,25 @@ from typing import Optional
 _DETACHED_PROCESS = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
 _CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
 
+#: The window a WebSocket build opens, by the application's port.
+#:
+#: The backend starts its window itself, as its own child process, from a fixed list
+#: (backend ``WSConstants.ElectronExePath*``, chosen in ``Startup.LaunchElectronApplication``
+#: by the same seed that fixes the port in ``Program.Main``), so the port names the window.
+#: The backend's .exe name does not: the MPP-TPT install runs ``C3BrowserApp_C3_TPT.exe``.
+#: REST builds open no window; their names are listed because the backend lists them.
+_WINDOW_IMAGE_BY_PORT = {
+    2002: "GRL-C3-MP-TPR.exe",
+    2004: "GRL-C3-MP-TPT.exe",
+    3003: "GRL-WP-TPR-C3.exe",
+    3004: "GRL-WP-TPT-C3.exe",
+}
+
+#: Seconds a window with nothing serving its port is given before it is called a leftover. The
+#: backend opens its window while it starts, just before it serves the port, so a window seen in
+#: that moment belongs to an application someone has just opened.
+LEFTOVER_WINDOW_GRACE_S = 5
+
 
 class WebAppController:
     """
@@ -49,6 +68,8 @@ class WebAppController:
 
         self.process = None
         self.web_url = f"http://localhost:{self.known_port}" if self.known_port else None
+        #: Why the last launch was refused before anything was started, in full; None otherwise.
+        self.launch_refusal = None
 
         self.logger = logging.getLogger("WebAppController")
         self.logger.addHandler(logging.NullHandler())
@@ -136,6 +157,20 @@ class WebAppController:
 
         if not os.path.exists(self.app_path):
             self.logger.error(f"Application path not found: {self.app_path}")
+            return False
+
+        # Nothing serves the port (checked above). If this application's window is open anyway,
+        # it has no application behind it. A new launch then opens a second window (seen on
+        # MPP-TPT), or the new application shuts down during initial_wait (seen on MPP-TPR).
+        # Refuse, and say which window to close, rather than start into that.
+        window = self._open_window_image()
+        if window:
+            if self._application_comes_up(LEFTOVER_WINDOW_GRACE_S):
+                # Someone had just opened the application; it is serving now, so use it.
+                self.logger.info("Application is already running.")
+                return True
+            self.launch_refusal = self._leftover_window_message(window)
+            self.logger.error(self.launch_refusal)
             return False
 
         try:
@@ -232,27 +267,72 @@ class WebAppController:
             self.logger.debug(f"Could not end the process tree for PID {pid}: {exc}")
         return False
 
+    def window_image(self) -> Optional[str]:
+        """The image name of the window this application opens (WebSocket builds), or None."""
+        try:
+            return _WINDOW_IMAGE_BY_PORT.get(int(self.known_port))
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _count_processes(image: str) -> int:
+        """How many processes run under this image name. 0 when it cannot be read."""
+        if os.name != "nt" or not image:
+            return 0
+        try:
+            done = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {image}", "/FO", "CSV", "/NH"],
+                                  capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            return 0
+        quoted = f'"{image.lower()}"'
+        return sum(1 for line in (done.stdout or "").splitlines()
+                   if line.strip().lower().startswith(quoted))
+
+    def _open_window_image(self) -> Optional[str]:
+        """This application's window image name when one is running on this PC, else None."""
+        image = self.window_image()
+        return image if self._count_processes(image) else None
+
+    def _application_comes_up(self, seconds: float) -> bool:
+        """True when something serves our port within ``seconds``."""
+        deadline = time.time() + seconds
+        while True:
+            if self._check_port_in_use(self.known_port):
+                return True
+            if time.time() >= deadline:
+                return False
+            time.sleep(1)
+
+    def _leftover_window_message(self, image: str) -> str:
+        return (
+            f"The application window {image} is open, but no application is serving port "
+            f"{self.known_port}. It was left open by an earlier run, or its application closed "
+            f"without it. Starting the application now would open a second window, and the "
+            f"new application can shut down while it starts.\n"
+            f"Close that window (or end {image} in Task Manager), then run again.")
+
     def _warn_if_app_processes_remain(self) -> None:
         """
-        Say so when processes of this application are still running after we stopped ours.
+        Say so when processes of this application or its window are still running after we
+        stopped ours.
 
         Only ever reports. Killing by name would reach an application the operator opened
         themselves, which is not ours to close - but leaving them unmentioned is how they ended
-        up being discovered run after run.
+        up being discovered run after run. Processes of an ended tree can take a moment to go,
+        so a count is read again for up to 3 s before it is reported.
         """
-        name = os.path.basename(self.app_path)
-        try:
-            done = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {name}"],
-                                  capture_output=True, text=True, timeout=20)
-            count = sum(1 for line in (done.stdout or "").splitlines()
-                        if name.lower() in line.lower())
+        for image in (os.path.basename(self.app_path or ""), self.window_image()):
+            count = self._count_processes(image)
+            for _ in range(3):
+                if not count:
+                    break
+                time.sleep(1)
+                count = self._count_processes(image)
             if count:
                 self.logger.warning(
-                    f"{count} {name} process(es) are still running. They are not from this "
+                    f"{count} {image} process(es) are still running. They are not from this "
                     f"client's process tree, so they were left alone - close them before the "
                     f"next run if they were not started deliberately.")
-        except (OSError, subprocess.SubprocessError):
-            pass
 
     def _pid_serving_known_port(self) -> Optional[int]:
         """
@@ -336,11 +416,27 @@ class WebAppController:
 
         self.logger.info("Stopping application process...")
         try:
+            # Windows: end the whole tree we started, while its root is still running. On a
+            # WebSocket build the backend opens its window as its own child process, and
+            # `terminate()` ends only the backend: Windows does not end a child with its parent,
+            # so the window stayed open after every run. Once the backend is gone the tree can no
+            # longer be found from its PID, so this has to come first. `terminate()` was already
+            # a hard stop (TerminateProcess), so nothing graceful is lost. Keyed on our own PID:
+            # a window the operator opened for their own application is never touched.
+            if os.name == "nt" and self._kill_process_tree():
+                for _ in range(5):
+                    if self._process_exited():
+                        self.logger.info("Process terminated.")
+                        self._warn_if_app_processes_remain()
+                        return True
+                    time.sleep(1)
+
             self.process.terminate()
 
             for _ in range(5):
                 if self._process_exited():
                     self.logger.info("Process terminated.")
+                    self._warn_if_app_processes_remain()
                     return True
                 time.sleep(1)
 

@@ -16,21 +16,21 @@ with GRLApiClient() as client:        # starts the application and connects the 
 
 | Version | Status | Recommended when |
 |---|---|---|
-| **1.1.1** | **Beta** | Any of the following applies:<br>1. Your MPP-TPR or MPP-TPT application supports API mode, shown by the **UI mode / API mode** selector at the top right of the application window.<br>2. The client is to run on macOS.<br>3. The client is to connect to an application that is already running, on the same PC or on another Windows PC on your network. |
+| **1.1.2** | **Beta** | Any of the following applies:<br>1. Your MPP-TPR or MPP-TPT application supports API mode, shown by the **UI mode / API mode** selector at the top right of the application window.<br>2. The client is to run on macOS.<br>3. The client is to connect to an application that is already running, on the same PC or on another Windows PC on your network. |
 | **1.0.0** | **Stable** | All of the following apply:<br>1. Your application does not support API mode.<br>2. The client runs on the same Windows PC as the application. |
 
-**This page describes 1.1.1.** The 1.0.0 instructions are kept with that release:
+**This page describes 1.1.2.** The 1.0.0 instructions are kept with that release:
 [README for 1.0.0](https://github.com/graniteriverlabs/qi-c3-pyclient/blob/v1.0.0/README.md) ·
 [user guide for 1.0.0](https://github.com/graniteriverlabs/qi-c3-pyclient/blob/v1.0.0/grlps_c3_client/docs/USER_GUIDE.md).
 
-**Beta** means: 1.1.1 is complete and was tested on MPP-TPR and MPP-TPT benches, run from Windows and
+**Beta** means: 1.1.2 is complete and was tested on MPP-TPR and MPP-TPT benches, run from Windows and
 from a Mac. It is newer than 1.0.0 and has had less use, and it needs an application build with
 API mode. Its settings and messages may still change before it is marked stable. Report a problem
 with the run's log and HTTP trace — see [Troubleshooting](#troubleshooting).
 
-What 1.1.1 changes from 1.0.0:
+What 1.1.2 changes from 1.0.0:
 
-| | 1.0.0 (stable) | 1.1.1 (beta) |
+| | 1.0.0 (stable) | 1.1.2 (beta) |
 |---|---|---|
 | Where the client runs | Windows, on the PC the application is installed on | the same, **or** a Mac or another PC on the same network |
 | The application | opened by the client and closed at the end | the same by default, **or** an application that is already open, left open at the end — see [Opening and closing the application](#opening-and-closing-the-application) |
@@ -58,7 +58,7 @@ the same in both versions, so the [Quickstart](#quickstart) steps are the same t
 
 ### Requirements
 
-| | 1.1.1 (beta) | 1.0.0 (stable) |
+| | 1.1.2 (beta) | 1.0.0 (stable) |
 |---|---|---|
 | OS | Windows; or macOS, with the application open on a Windows PC | Windows |
 | Python | 3.11 or newer (checked at install and at import) | 3.11 or newer |
@@ -73,8 +73,8 @@ the tester coil. The client runs on one of two computers:
 
 | Setup | The client runs on | Versions |
 |---|---|---|
-| [Setup 1](#setup-1-client-on-the-windows-pc-that-runs-the-application) | the Windows PC that runs the application | 1.0.0 and 1.1.1 |
-| [Setup 2](#setup-2-client-on-a-mac-or-another-windows-pc) | a Mac or another Windows PC, reaching that PC over the local network | 1.1.1 (beta) |
+| [Setup 1](#setup-1-client-on-the-windows-pc-that-runs-the-application) | the Windows PC that runs the application | 1.0.0 and 1.1.2 |
+| [Setup 2](#setup-2-client-on-a-mac-or-another-windows-pc) | a Mac or another Windows PC, reaching that PC over the local network | 1.1.2 (beta) |
 
 #### Setup 1: client on the Windows PC that runs the application
 
@@ -93,10 +93,10 @@ The steps and settings are in [From a Mac or another PC](#from-a-mac-or-another-
 
 You do **not** need to clone this repository. Install one version — see [Versions](#versions):
 
-**1.1.1 (beta)**
+**1.1.2 (beta)**
 
 ```powershell
-pip install https://github.com/graniteriverlabs/qi-c3-pyclient/releases/download/v1.1.1/qi_c3_pyclient-1.1.1-py3-none-any.whl
+pip install https://github.com/graniteriverlabs/qi-c3-pyclient/releases/download/v1.1.2/qi_c3_pyclient-1.1.2-py3-none-any.whl
 ```
 
 **1.0.0 (stable)**
@@ -267,7 +267,7 @@ Compliance run   GRL-C3-MP-TPR
 Start the application → connect → create the project → load the description file → run the selected
 cases → collect the report → shut down.
 
-On an MPP-TPR or MPP-TPT WebSocket build, 1.1.1 also puts the application in
+On an MPP-TPR or MPP-TPT WebSocket build, 1.1.2 also puts the application in
 [API mode](#api-mode) once it has started, and gives control back to the window before it closes
 the application.
 
@@ -276,7 +276,7 @@ selected — every reason is printed under that summary and **nothing is started
 
 ### From a Mac or another PC
 
-*1.1.1 (beta).* The application stays on its Windows PC (the **bench PC**). The client runs on your
+*1.1.2 (beta).* The application stays on its Windows PC (the **bench PC**). The client runs on your
 Mac, or on another PC, and reaches the application over the network. The
 [Quickstart](#quickstart) steps are the same; three settings are added.
 
@@ -309,7 +309,7 @@ In Terminal, with Python 3.11 or newer (`python3 -V`):
 ```bash
 python3 -m venv ~/c3venv
 source ~/c3venv/bin/activate          # run this again in every new Terminal window
-pip install https://github.com/graniteriverlabs/qi-c3-pyclient/releases/download/v1.1.1/qi_c3_pyclient-1.1.1-py3-none-any.whl
+pip install https://github.com/graniteriverlabs/qi-c3-pyclient/releases/download/v1.1.2/qi_c3_pyclient-1.1.2-py3-none-any.whl
 
 mkdir ~/c3-bench
 cd ~/c3-bench
@@ -483,7 +483,7 @@ when it finishes. To use an application that is already open, and leave it open,
 
 | Setting | Value | Does |
 |---|---|---|
-| `open_and_close_app` | `true` (default) | open the application on this PC if it is not running; close it at the end |
+| `open_and_close_app` | `true` (default) | open the application on this PC if it is not running; close it, and its window, at the end |
 | | `false` | use the application that is already open; leave it open at the end |
 | `app_host` | `"localhost"` (default) | the application runs on this PC |
 | | a PC's address, e.g. `"192.0.2.20"` | the application runs on that PC, on its usual port (`known_port`) |
@@ -506,7 +506,7 @@ On a Mac, or with an `app_host` that is another PC, `open_and_close_app` must be
 
 ### API mode
 
-*1.1.1 (beta), MPP-TPR and MPP-TPT WebSocket builds.* The client takes control of the application
+*1.1.2 (beta), MPP-TPR and MPP-TPT WebSocket builds.* The client takes control of the application
 over its WebSocket and answers every pop-up there, so nobody has to click the window — on the bench
 PC or from a Mac.
 
@@ -523,7 +523,7 @@ from the window, the client starts nothing and says the application is busy.
 
 ### Licence check
 
-*1.1.1 (beta).* Before a project is created or an exerciser session starts, the client checks
+*1.1.2 (beta).* Before a project is created or an exerciser session starts, the client checks
 that the tester is licensed for exactly what the run asks for:
 
 | Run | Asks for |
@@ -759,22 +759,22 @@ relying entirely on the configuration file.
 
 ### Upgrading
 
-**From 1.0.0 or 1.1.0 to 1.1.1 (beta)**
+**From 1.0.0, 1.1.0 or 1.1.1 to 1.1.2 (beta)**
 
 ```powershell
-pip install --upgrade https://github.com/graniteriverlabs/qi-c3-pyclient/releases/download/v1.1.1/qi_c3_pyclient-1.1.1-py3-none-any.whl
+pip install --upgrade https://github.com/graniteriverlabs/qi-c3-pyclient/releases/download/v1.1.2/qi_c3_pyclient-1.1.2-py3-none-any.whl
 cd C:\benches\my-bench
 c3-init
 ```
 
-From 1.1.0, `c3-init` has nothing to add: 1.1.1 brings no new settings.
+From 1.1.0 or 1.1.1, `c3-init` has nothing to add: 1.1.2 brings no new settings.
 
 Upgrade when your MPP-TPR or MPP-TPT application is a WebSocket build with API mode, or a REST
 build. On a WebSocket build without API mode, stay on 1.0.0 — see [Versions](#versions).
 
 **Run `c3-init` again after upgrading.** A new version can add settings, and your
 `grl_config.json` already exists, so only `c3-init` puts them there. It reports what it added —
-from 1.0.0 to 1.1.1:
+from 1.0.0 to 1.1.2:
 
 ```
 Added 3 setting(s) new in this version:
@@ -791,7 +791,7 @@ The values added behave as 1.0.0 did: the application on this PC, opened and clo
 pip install https://github.com/graniteriverlabs/qi-c3-pyclient/releases/download/v1.0.0/qi_c3_pyclient-1.0.0-py3-none-any.whl
 ```
 
-The same workspace keeps working; 1.0.0 does not read the settings 1.1.1 added.
+The same workspace keeps working; 1.0.0 does not read the settings 1.1.2 added.
 
 **Reinstalling the same version.** `pip install` with the URL of the version that is already
 installed does nothing. To replace it, add `--force-reinstall --no-cache-dir`.
@@ -886,13 +886,19 @@ The client requires CPython 3.11 or newer. Check with `python -V` (`python3 -V` 
 Printed with `open_and_close_app` true on a Mac, or with an `app_host` that is another PC. Open it on the Windows PC and set
 `"open_and_close_app": false` and `"app_host": "<the Windows PC's address>"` in `grl_config.json`.
 
+**`The application window ... is open, but no application is serving port ...`**
+`open_and_close_app` is true and the application's window (for example `GRL-C3-MP-TPR.exe`) is
+open with no application behind it, left by an earlier run or by an application that closed
+without it. Nothing was started. Close that window, or end that process in Task Manager, then run
+again.
+
 **`... cannot be reached at ...`**
 The client did not reach the application at `app_host`. The message lists what to check: the
 application is open on that PC, the port, the network, and the firewall. The bench PC's address
 can change — run `ipconfig` there again and compare it with `app_host`.
 
 **`This application build has no API mode ... Nothing was started.`**
-1.1.1 on an MPP-TPR or MPP-TPT WebSocket build without API mode. Install the application build with
+1.1.2 on an MPP-TPR or MPP-TPT WebSocket build without API mode. Install the application build with
 API mode, or go back to 1.0.0 — see [Upgrading](#upgrading).
 
 **`Another Python client is already controlling the application`**
@@ -950,7 +956,7 @@ together they show every call the client made and what came back.
 
 | Guide | Covers |
 |---|---|
-| [User guide](grlps_c3_client/docs/USER_GUIDE.md) | 1.1.1 (beta): every method, its inputs and what it returns, the workspace, and troubleshooting |
+| [User guide](grlps_c3_client/docs/USER_GUIDE.md) | 1.1.2 (beta): every method, its inputs and what it returns, the workspace, and troubleshooting |
 | [README for 1.0.0](https://github.com/graniteriverlabs/qi-c3-pyclient/blob/v1.0.0/README.md) · [user guide for 1.0.0](https://github.com/graniteriverlabs/qi-c3-pyclient/blob/v1.0.0/grlps_c3_client/docs/USER_GUIDE.md) | 1.0.0 (stable) |
 | [Changelog](CHANGELOG.md) | what changed in each version |
 | [Setup diagrams](docs/images/) | [Setup 1](docs/images/setup-1-same-windows-pc.png): client on the Windows PC that runs the application · [Setup 2](docs/images/setup-2-remote-client.png): client on a Mac or another Windows PC |

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.2 (beta)
+
+- **Closing the application closes its window too.** With `open_and_close_app` true on an MPP-TPR
+  or MPP-TPT WebSocket build, the client closed the application but its window
+  (`GRL-C3-MP-TPR.exe`, `GRL-C3-MP-TPT.exe`) stayed open with nothing behind it. The application
+  opens its window as its own process, and the client ended only the application's process. The
+  client now ends the application together with the window it opened. A window you opened
+  yourself is never closed.
+- **A window left open with nothing behind it is reported, not launched into.** Opening the
+  application while such a window was open gave a second window (MPP-TPT), or the new application
+  shut down while it started and the run failed with only `Failed to launch GRL application`
+  (MPP-TPR). The client now starts nothing and says which window to close.
+
 ## 1.1.1 (beta)
 
 - **Ctrl+C stops a compliance run on the application.** `c3-run` and `run_compliance()` now send
