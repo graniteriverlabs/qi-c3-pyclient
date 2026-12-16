@@ -70,6 +70,11 @@ class WebAppController:
         self.web_url = f"http://localhost:{self.known_port}" if self.known_port else None
         #: Why the last launch was refused before anything was started, in full; None otherwise.
         self.launch_refusal = None
+        #: True once what serves our port answered as the GRL application in this run (see
+        #: confirm_application). Only then may it be closed by its port.
+        self._application_confirmed = False
+        #: True when stop_process() found a program on our port that is not ours and left it alone.
+        self.left_alone = False
 
         self.logger = logging.getLogger("WebAppController")
         self.logger.addHandler(logging.NullHandler())
@@ -365,6 +370,16 @@ class WebAppController:
                 continue
         return None
 
+    def confirm_application(self) -> None:
+        """
+        Record that the program serving our port answered as the GRL application in this run.
+
+        A port number alone does not say whose program it is. Without this, dropping a controller
+        that had opened and used nothing closed whatever served the port - an application someone
+        else had open, or a program that is not a GRL application at all.
+        """
+        self._application_confirmed = True
+
     def _stop_attached_application(self) -> bool:
         """
         Close the application we were driving but did not launch. True when it is gone.
@@ -408,6 +423,13 @@ class WebAppController:
         if self._process_exited():
             if not self._check_port_in_use(self.known_port):
                 self.logger.debug("No active process to stop (already exited).")
+                return True
+            if not getattr(self, "_application_confirmed", False):
+                # This run never used it: it did not open it, or it never answered as the GRL
+                # application. It is not ours to close.
+                self.left_alone = True
+                self.logger.debug(f"Port {self.known_port} is served by a program this run did "
+                                  f"not use; it was left running.")
                 return True
             # Something is still serving our port, so the application this run drove is still
             # up. Report honestly whether it was closed: saying True here claimed "Application

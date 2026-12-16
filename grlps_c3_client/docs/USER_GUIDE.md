@@ -4,8 +4,8 @@ Every method, what it takes, and what it returns.
 
 The README covers installing and the first run. This guide is the reference you come back to.
 
-**This guide is for 1.1.2 (beta).** 1.0.0 is the stable release; its guide ships inside the 1.0.0
-package. The README's "Versions" section says which to use and what 1.1.2 changes.
+**This guide is for 1.1.3 (beta).** 1.0.0 is the stable release; its guide ships inside the 1.0.0
+package. The README's "Versions" section says which to use and what 1.1.3 changes.
 
 ---
 
@@ -189,7 +189,7 @@ even by `--force`, which only replaces the files the package ships.
 
 | Key | Meaning |
 |---|---|
-| `open_and_close_app` | `true` (default): open the application on this PC if it is not running, and close it at the end. `false`: use the application that is already open, and leave it open. Can also be set per application, which wins |
+| `open_and_close_app` | `true` (default): open the application on this PC if it is not running, and close it at the end; an application that was already open is used, and closed at the end too. `false`: use the application that is already open, and leave it open. Can also be set per application, which wins |
 | `app_host` | `"localhost"` (default), or the address of the Windows PC the application runs on — no `http://`, no port. Can also be set per application, which wins |
 | `run_mode` | `compliance` or `exerciser`. The commands state their own mode and ignore this; `sample_run.main()` uses it when no mode is passed |
 | `exerciser.steps` | which settings to apply, in order |

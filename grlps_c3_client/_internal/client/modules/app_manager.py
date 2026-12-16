@@ -98,6 +98,8 @@ class AppManager:
                 if response["response"].get("success"):
                     version_str = response["response"].get("data", "Unknown")
                     self.logger.info(f"✅ Connected to GRL App successfully. Software version: {version_str}")
+                    # It answered as the GRL application, so it is the one disconnect() may close.
+                    self.controller.confirm_application()
                     return True
                 else:
                     error = response["response"].get("error", "Unknown error")
@@ -202,7 +204,11 @@ class AppManager:
                 # __del__ may run late or not at all, so whether the application closed came down
                 # to timing. Stop it deliberately, then drop the reference.
                 stopped = self.controller.stop_process()
-                if stopped:
+                if stopped and getattr(self.controller, "left_alone", False):
+                    self.logger.info(
+                        f"Port {self.known_port} is in use by a program that did not answer as "
+                        f"the GRL application. It was left running.")
+                elif stopped:
                     self.logger.info("Application stopped")
                 else:
                     self.logger.warning(

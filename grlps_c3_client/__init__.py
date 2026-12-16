@@ -25,7 +25,7 @@ import os
 import sys
 from pathlib import Path
 
-__version__ = "1.1.2"
+__version__ = "1.1.3"
 
 _PKG_DIR = Path(__file__).resolve().parent
 _INTERNAL_DIR = _PKG_DIR / "_internal"

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.3 (beta)
+
+- **Only the application a run used is closed.** With `open_and_close_app` true, the client closed
+  whatever program was serving the application's port, even when that program never answered as
+  the GRL application. A run that failed with `Failed to get software version` ended an unrelated
+  program on that port. A script that created the client's application controller and dropped it
+  without using it closed an application somebody else had open. The client now closes only the
+  application it opened, or one that answered it during the run. Anything else is left running,
+  and the log says so.
+
 ## 1.1.2 (beta)
 
 - **Closing the application closes its window too.** With `open_and_close_app` true on an MPP-TPR
